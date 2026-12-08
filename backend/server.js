@@ -4,6 +4,7 @@ const cors = require('cors');
 
 const connectDB = require('./config/db');
 const seedDatabase = require('./utils/seedData');
+const { registerNotificationListeners } = require('./listeners/notificationListener');
 const requestLogger = require('./middleware/requestLogger');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 const authRoutes = require('./routes/authRoutes');
@@ -31,6 +32,7 @@ async function startServer() {
   try {
     await connectDB();
     await seedDatabase();
+    registerNotificationListeners();
     app.listen(PORT, () => {
       console.log(`SwiftParcel backend running on port ${PORT}`);
     });

@@ -1,5 +1,7 @@
+const Customer = require('../models/Customer');
 const Hub = require('../models/Hub');
 const Parcel = require('../models/Parcel');
+const parcelEvents = require('../events/parcelEvents');
 const {
   calculateParcelCharge,
   generateTrackingId,
@@ -17,7 +19,11 @@ async function createParcel(req, res, next) {
       });
     }
 
-    const hub = await Hub.findById(originHubId);
+    const [hub, customer] = await Promise.all([
+      Hub.findById(originHubId),
+      Customer.findById(req.user.id).select('email'),
+    ]);
+
     if (!hub) {
       return res.status(404).json({
         success: false,
@@ -48,6 +54,13 @@ async function createParcel(req, res, next) {
     });
 
     await parcel.populate('originHubId', 'name city');
+
+    // Emit asynchronously without awaiting the 2-second notification delay
+    parcelEvents.emit('parcel-booked', {
+      trackingId: parcel.trackingId,
+      destinationCity: parcel.destinationCity,
+      email: customer?.email || 'unknown@swiftparcel.com',
+    });
 
     return res.status(201).json({
       success: true,

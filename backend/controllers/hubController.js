@@ -1,8 +1,21 @@
 const Hub = require('../models/Hub');
+const { hubCache, HUBS_CACHE_KEY } = require('../config/cache');
 
 async function getHubs(req, res, next) {
   try {
-    const hubs = await Hub.find().sort({ name: 1 });
+    const cachedHubs = hubCache.get(HUBS_CACHE_KEY);
+    if (cachedHubs) {
+      res.set('X-Cache', 'HIT');
+      return res.status(200).json({
+        success: true,
+        hubs: cachedHubs,
+      });
+    }
+
+    const hubs = await Hub.find().sort({ name: 1 }).lean();
+    hubCache.set(HUBS_CACHE_KEY, hubs);
+
+    res.set('X-Cache', 'MISS');
     return res.status(200).json({
       success: true,
       hubs,
@@ -34,6 +47,8 @@ async function updateHub(req, res, next) {
         message: 'Hub not found.',
       });
     }
+
+    hubCache.del(HUBS_CACHE_KEY);
 
     return res.status(200).json({
       success: true,
