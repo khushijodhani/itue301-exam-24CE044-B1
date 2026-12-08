@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { loginUser, registerUser } from '../services/api';
 
 export default function LoginPage() {
-  const { token, login } = useAuth();
+  const { token, role, login } = useAuth();
   const navigate = useNavigate();
 
   const [mode, setMode] = useState('login');
@@ -11,13 +12,16 @@ export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [phone, setPhone] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   if (token) {
-    return <Navigate to="/my-parcels" replace />;
+    return (
+      <Navigate to={role === 'agent' ? '/agent' : '/my-parcels'} replace />
+    );
   }
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
 
@@ -31,21 +35,28 @@ export default function LoginPage() {
       return;
     }
 
-    // Task 1 local session preview before Task 2 backend integration
-    const previewRole =
-      mode === 'login' && email.toLowerCase().includes('agent')
-        ? 'agent'
-        : 'customer';
+    setSubmitting(true);
+    try {
+      const data =
+        mode === 'login'
+          ? await loginUser({
+              email: email.trim(),
+              password,
+            })
+          : await registerUser({
+              name: name.trim(),
+              email: email.trim(),
+              password,
+              phone: phone.trim() || undefined,
+            });
 
-    const customerData = {
-      id: 'preview-user-1',
-      name: name.trim() || email.split('@')[0],
-      email: email.trim().toLowerCase(),
-      role: previewRole,
-    };
-
-    login(customerData, 'task1-preview-token');
-    navigate(previewRole === 'agent' ? '/agent' : '/my-parcels');
+      login(data.customer, data.token);
+      navigate(data.customer?.role === 'agent' ? '/agent' : '/my-parcels');
+    } catch (err) {
+      setError(err.message || 'Authentication failed. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -145,8 +156,16 @@ export default function LoginPage() {
           </div>
         )}
 
-        <button type="submit" className="btn btn-primary btn-full">
-          {mode === 'login' ? 'Login' : 'Register'}
+        <button
+          type="submit"
+          className="btn btn-primary btn-full"
+          disabled={submitting}
+        >
+          {submitting
+            ? 'Please wait...'
+            : mode === 'login'
+              ? 'Login'
+              : 'Register'}
         </button>
       </form>
     </section>
