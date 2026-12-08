@@ -1,10 +1,10 @@
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
-const store = require('../utils/memoryStore');
+const Customer = require('../models/Customer');
 
 function signToken(customer) {
   return jwt.sign(
-    { id: customer._id, role: customer.role },
+    { id: customer._id.toString(), role: customer.role },
     process.env.JWT_SECRET,
     { expiresIn: '1h' }
   );
@@ -12,10 +12,10 @@ function signToken(customer) {
 
 function sanitizeCustomer(customer) {
   return {
-    id: customer._id,
+    id: customer._id.toString(),
     name: customer.name,
     email: customer.email,
-    phone: customer.phone,
+    phone: customer.phone || '',
     role: customer.role,
   };
 }
@@ -24,20 +24,6 @@ async function register(req, res, next) {
   try {
     const { name, email, password, phone } = req.body;
 
-    if (!name || typeof name !== 'string' || !name.trim()) {
-      return res.status(400).json({
-        success: false,
-        message: 'Name is required.',
-      });
-    }
-
-    if (!email || typeof email !== 'string' || !email.trim()) {
-      return res.status(400).json({
-        success: false,
-        message: 'Email is required.',
-      });
-    }
-
     if (!password || typeof password !== 'string' || password.length < 6) {
       return res.status(400).json({
         success: false,
@@ -45,36 +31,23 @@ async function register(req, res, next) {
       });
     }
 
-    const normalizedEmail = email.trim().toLowerCase();
-    const existing = store.customers.find((c) => c.email === normalizedEmail);
-    if (existing) {
-      return res.status(409).json({
-        success: false,
-        message: 'An account with this email already exists.',
-      });
-    }
-
     const passwordHash = await bcrypt.hash(password, 10);
 
-    // Always assign customer role; ignore any role sent by client
-    const newCustomer = {
-      _id: `cust-${Date.now()}`,
-      name: name.trim(),
-      email: normalizedEmail,
+    // Always assign customer role; ignore any client-supplied role
+    const customer = await Customer.create({
+      name,
+      email,
       password: passwordHash,
-      phone: phone ? String(phone).trim() : '',
+      phone,
       role: 'customer',
-      createdAt: new Date(),
-    };
+    });
 
-    store.customers.push(newCustomer);
-
-    const token = signToken(newCustomer);
+    const token = signToken(customer);
 
     return res.status(201).json({
       success: true,
       token,
-      customer: sanitizeCustomer(newCustomer),
+      customer: sanitizeCustomer(customer),
     });
   } catch (err) {
     return next(err);
@@ -93,7 +66,9 @@ async function login(req, res, next) {
     }
 
     const normalizedEmail = String(email).trim().toLowerCase();
-    const customer = store.customers.find((c) => c.email === normalizedEmail);
+    const customer = await Customer.findOne({ email: normalizedEmail }).select(
+      '+password'
+    );
 
     if (!customer) {
       return res.status(401).json({

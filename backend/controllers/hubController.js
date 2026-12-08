@@ -1,10 +1,11 @@
-const store = require('../utils/memoryStore');
+const Hub = require('../models/Hub');
 
 async function getHubs(req, res, next) {
   try {
+    const hubs = await Hub.find().sort({ name: 1 });
     return res.status(200).json({
       success: true,
-      hubs: store.hubs,
+      hubs,
     });
   } catch (err) {
     return next(err);
@@ -14,28 +15,24 @@ async function getHubs(req, res, next) {
 async function updateHub(req, res, next) {
   try {
     const { id } = req.params;
-    const hub = store.hubs.find((h) => h._id === id);
+    const { isOperational, name, city, pincode } = req.body;
+
+    const updates = {};
+    if (typeof isOperational === 'boolean') updates.isOperational = isOperational;
+    if (name !== undefined) updates.name = name;
+    if (city !== undefined) updates.city = city;
+    if (pincode !== undefined) updates.pincode = pincode;
+
+    const hub = await Hub.findByIdAndUpdate(id, updates, {
+      new: true,
+      runValidators: true,
+    });
 
     if (!hub) {
       return res.status(404).json({
         success: false,
         message: 'Hub not found.',
       });
-    }
-
-    const { isOperational, name, city, pincode } = req.body;
-
-    if (typeof isOperational === 'boolean') {
-      hub.isOperational = isOperational;
-    }
-    if (typeof name === 'string' && name.trim()) {
-      hub.name = name.trim();
-    }
-    if (typeof city === 'string' && city.trim()) {
-      hub.city = city.trim();
-    }
-    if (typeof pincode === 'string' && /^\d{6}$/.test(pincode.trim())) {
-      hub.pincode = pincode.trim();
     }
 
     return res.status(200).json({

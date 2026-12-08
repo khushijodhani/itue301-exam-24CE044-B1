@@ -1,4 +1,5 @@
-const store = require('../utils/memoryStore');
+const Hub = require('../models/Hub');
+const Parcel = require('../models/Parcel');
 const {
   calculateParcelCharge,
   generateTrackingId,
@@ -16,7 +17,7 @@ async function createParcel(req, res, next) {
       });
     }
 
-    const hub = store.hubs.find((h) => h._id === originHubId);
+    const hub = await Hub.findById(originHubId);
     if (!hub) {
       return res.status(404).json({
         success: false,
@@ -35,24 +36,22 @@ async function createParcel(req, res, next) {
     const charge = calculateParcelCharge(weightKg, serviceType);
     const trackingId = generateTrackingId();
 
-    const newParcel = {
-      _id: `parcel-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    const parcel = await Parcel.create({
       trackingId,
       customerId: req.user.id,
-      originHubId: { _id: hub._id, name: hub.name, city: hub.city },
+      originHubId: hub._id,
       destinationCity: destinationCity.trim(),
       weightKg,
       serviceType,
       charge,
       status: 'booked',
-      createdAt: new Date(),
-    };
+    });
 
-    store.parcels.push(newParcel);
+    await parcel.populate('originHubId', 'name city');
 
     return res.status(201).json({
       success: true,
-      parcel: newParcel,
+      parcel,
     });
   } catch (err) {
     return next(err);
@@ -61,13 +60,13 @@ async function createParcel(req, res, next) {
 
 async function getMyParcels(req, res, next) {
   try {
-    const myParcels = store.parcels
-      .filter((p) => p.customerId === req.user.id)
-      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    const parcels = await Parcel.find({ customerId: req.user.id })
+      .sort({ createdAt: -1 })
+      .populate('originHubId', 'name city');
 
     return res.status(200).json({
       success: true,
-      parcels: myParcels,
+      parcels,
     });
   } catch (err) {
     return next(err);
@@ -77,7 +76,7 @@ async function getMyParcels(req, res, next) {
 async function cancelParcel(req, res, next) {
   try {
     const { id } = req.params;
-    const parcel = store.parcels.find((p) => p._id === id);
+    const parcel = await Parcel.findById(id);
 
     if (!parcel) {
       return res.status(404).json({
@@ -86,7 +85,7 @@ async function cancelParcel(req, res, next) {
       });
     }
 
-    if (parcel.customerId !== req.user.id) {
+    if (parcel.customerId.toString() !== req.user.id) {
       return res.status(403).json({
         success: false,
         message: 'Forbidden: only the parcel owner can cancel this parcel.',
@@ -101,6 +100,8 @@ async function cancelParcel(req, res, next) {
     }
 
     parcel.status = 'cancelled';
+    await parcel.save();
+    await parcel.populate('originHubId', 'name city');
 
     return res.status(200).json({
       success: true,
@@ -116,7 +117,7 @@ async function updateParcelStatus(req, res, next) {
     const { id } = req.params;
     const { status: requestedStatus } = req.body;
 
-    const parcel = store.parcels.find((p) => p._id === id);
+    const parcel = await Parcel.findById(id);
     if (!parcel) {
       return res.status(404).json({
         success: false,
@@ -135,6 +136,8 @@ async function updateParcelStatus(req, res, next) {
     }
 
     parcel.status = requestedStatus;
+    await parcel.save();
+    await parcel.populate('originHubId', 'name city');
 
     return res.status(200).json({
       success: true,
